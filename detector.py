@@ -6,18 +6,18 @@ RULES = [
     (
         "possible_sql_injection",
         re.compile(
-            r"(?i)(\\bunion\\s+select\\b|\\bor\\s+\\d+\\s*=\\s*\\d+|--|/\\*|\\bdrop\\s+table\\b)"
+            r"(?i)(\bunion\s+select\b|\bor\s+\d+\s*=\s*\d+|--|/\*|\bdrop\s+table\b)"
         ),
         "high",
     ),
     (
         "possible_xss",
-        re.compile(r"(?i)(<\\s*script\\b|javascript\\s*:|onerror\\s*=|onload\\s*=)"),
+        re.compile(r"(?i)(<\s*script\b|javascript\s*:|onerror\s*=|onload\s*=)"),
         "high",
     ),
     (
         "possible_path_traversal",
-        re.compile(r"(?i)(\\.\\./|%2e%2e%2f)"),
+        re.compile(r"(?i)(\.\./|%2e%2e%2f)"),
         "medium",
     ),
 ]
