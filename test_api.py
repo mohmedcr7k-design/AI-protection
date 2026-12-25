@@ -91,3 +91,17 @@ def test_events_rejects_out_of_range_limit():
     with TestClient(app) as client:
         response = client.get("/events?limit=1000")
     assert response.status_code == 401
+
+
+
+def test_logout_revokes_session(tmp_path, monkeypatch):
+    monkeypatch.setattr(event_store, "DB_PATH", tmp_path / "logout.db")
+    auth_store.initialize_auth_store()
+    event_store.initialize_store()
+    with TestClient(app) as client:
+        token = _register_and_login(client, "Logout Company", "logout@example.com")
+        headers = {"Authorization": f"Bearer {token}"}
+        assert client.get("/auth/me", headers=headers).status_code == 200
+        signed_out = client.post("/auth/logout", headers=headers)
+        assert signed_out.status_code == 200
+        assert client.get("/auth/me", headers=headers).status_code == 401
