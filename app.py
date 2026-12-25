@@ -1,4 +1,7 @@
+from pathlib import Path
+
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from detector import analyze_request
@@ -9,6 +12,8 @@ app = FastAPI(
     version="0.1.0",
 )
 
+DASHBOARD = Path(__file__).parent / "static" / "index.html"
+
 
 class RequestEvent(BaseModel):
     method: str = Field(default="GET", max_length=12)
@@ -16,15 +21,9 @@ class RequestEvent(BaseModel):
     user_agent: str = Field(default="", max_length=512)
 
 
-@app.get("/")
+@app.get("/", include_in_schema=False)
 def home():
-    return {
-        "product": "Sentinel AI",
-        "version": "0.1.0",
-        "status": "running",
-        "message": "Website security monitoring prototype",
-        "docs": "/docs",
-    }
+    return FileResponse(DASHBOARD)
 
 
 @app.get("/health")
