@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 import auth_store
 from detector import analyze_request
@@ -41,8 +41,7 @@ class SiteIngestEvent(BaseModel):
     response_status: int = Field(ge=100, le=599)
     finding_types: list[str] = Field(default_factory=list)
 
-    class Config:
-        extra = "forbid"
+    model_config = ConfigDict(extra="forbid")
 
 
 class RegisterRequest(BaseModel):
@@ -88,7 +87,7 @@ def health():
 @app.post("/auth/register", status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest):
     email = payload.email.strip().lower()
-    if not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+", email):
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
         raise HTTPException(status_code=422, detail="Enter a valid email address")
     try:
         user = auth_store.create_account(
@@ -101,7 +100,7 @@ def register(payload: RegisterRequest):
 
 @app.post("/auth/login")
 def login(payload: LoginRequest):
-    if not re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+", payload.email.strip()):
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", payload.email.strip()):
         raise HTTPException(status_code=401, detail="Invalid email or password")
     session = auth_store.create_session(payload.email, payload.password)
     if session is None:
