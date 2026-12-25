@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: sentinel-ai-demo
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
