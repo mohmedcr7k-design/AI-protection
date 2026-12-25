@@ -117,3 +117,12 @@ def get_user_for_token(token: str):
             (token_hash, now),
         ).fetchone()
     return dict(row) if row else None
+
+
+def revoke_session(token: str) -> bool:
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    with _connect() as connection:
+        cursor = connection.execute(
+            "DELETE FROM auth_sessions WHERE token_hash = ?", (token_hash,)
+        )
+    return cursor.rowcount == 1
