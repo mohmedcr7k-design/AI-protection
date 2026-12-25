@@ -104,6 +104,15 @@ def me(user: dict = Depends(current_user)):
     return {"user": user}
 
 
+@app.post("/auth/logout")
+def logout(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    user: dict = Depends(current_user),
+):
+    auth_store.revoke_session(credentials.credentials)
+    return {"status": "signed_out"}
+
+
 @app.get("/events")
 def events(
     limit: int = Query(default=20, ge=1, le=100),
