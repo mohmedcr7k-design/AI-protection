@@ -1,11 +1,13 @@
+import hmac
+import os
 import re
 import sqlite3
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 import auth_store
 from detector import analyze_request
@@ -14,7 +16,7 @@ from event_store import initialize_store, list_events, save_event
 app = FastAPI(
     title="Sentinel AI",
     description="Defensive website request analysis prototype",
-    version="0.3.0",
+    version="0.4.0",
 )
 
 DASHBOARD = Path(__file__).parent / "static" / "index.html"
@@ -29,6 +31,17 @@ class RequestEvent(BaseModel):
     method: str = Field(default="GET", max_length=12)
     path: str = Field(default="/", max_length=2048)
     user_agent: str = Field(default="", max_length=512)
+
+
+class SiteIngestEvent(BaseModel):
+    """Minimal metadata sent by a trusted server-side site integration."""
+
+    method: str = Field(min_length=1, max_length=12)
+    route_category: str = Field(min_length=1, max_length=8)
+    response_status: int = Field(ge=100, le=599)
+    finding_types: list[str] = Field(default_factory=list)
+
+    model_config = ConfigDict(extra="forbid")
 
 
 class RegisterRequest(BaseModel):
@@ -68,7 +81,7 @@ def home():
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "version": "0.3.0"}
+    return {"status": "ok", "version": "0.4.0"}
 
 
 @app.post("/auth/register", status_code=status.HTTP_201_CREATED)
@@ -120,6 +133,81 @@ def events(
 ):
     """Return only the authenticated company's minimal event summaries."""
     return {"events": list_events(user["tenant_id"], limit)}
+
+
+@app.post("/ingest", status_code=status.HTTP_202_ACCEPTED)
+def ingest_site_event(
+    event: SiteIngestEvent,
+    x_sentinel_key: str | None = Header(default=None, alias="X-Sentinel-Key"),
+):
+    """Accept minimal site telemetry using a server-side, tenant-scoped secret."""
+    expected_key = os.environ.get("SENTINEL_INGEST_API_KEY", "")
+    tenant_id = os.environ.get("SENTINEL_INGEST_TENANT_ID", "")
+
+    # Fail closed when the integration has not been explicitly configured.
+    if len(expected_key) < 32 or not tenant_id:
+        raise HTTPException(
+            status_code=503,
+            detail="Site event ingestion is not configured",
+        )
+    if not x_sentinel_key or not hmac.compare_digest(x_sentinel_key, expected_key):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid ingestion credentials",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    allowed_categories = {"home", "page", "api"}
+    if event.route_category not in allowed_categories:
+        raise HTTPException(status_code=422, detail="Invalid route category")
+    if len(event.finding_types) > 8:
+        raise HTTPException(status_code=422, detail="Too many finding types")
+
+    severity_by_type = {
+        "possible_sql_injection": "high",
+        "possible_xss": "high",
+        "possible_path_traversal": "medium",
+        "unusual_http_method": "low",
+    }
+    if any(item not in severity_by_type for item in event.finding_types):
+        raise HTTPException(status_code=422, detail="Unsupported finding type")
+
+    method = event.method.strip().upper()
+    if not re.fullmatch(r"[A-Z-]{1,12}", method):
+        raise HTTPException(status_code=422, detail="Invalid HTTP method")
+
+    finding_types = list(dict.fromkeys(event.finding_types))
+    findings = [
+        {"type": item, "severity": severity_by_type[item]}
+        for item in finding_types
+    ]
+    if method not in {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}:
+        if "unusual_http_method" not in finding_types:
+            findings.append({
+                "type": "unusual_http_method",
+                "severity": "low",
+            })
+
+    risk = (
+        "high"
+        if any(item["severity"] == "high" for item in findings)
+        else "medium"
+        if findings
+        else "low"
+    )
+    analysis = {
+        "risk_level": risk,
+        "suspicious": bool(findings),
+        "findings": findings,
+    }
+    save_event(
+        tenant_id,
+        method,
+        analysis,
+        route_category=event.route_category,
+        response_status=event.response_status,
+    )
+    return {"status": "accepted"}
 
 
 @app.post("/analyze")

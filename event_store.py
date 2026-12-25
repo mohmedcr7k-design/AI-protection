@@ -27,6 +27,8 @@ def initialize_store():
                 risk_level TEXT NOT NULL,
                 suspicious INTEGER NOT NULL,
                 finding_types TEXT NOT NULL,
+                route_category TEXT NOT NULL DEFAULT 'page',
+                response_status INTEGER,
                 FOREIGN KEY (tenant_id) REFERENCES tenants(id)
             )
         """)
@@ -34,24 +36,39 @@ def initialize_store():
             row["name"]
             for row in connection.execute("PRAGMA table_info(security_events)")
         }
-        # Safely upgrade databases created by the single-tenant prototype.
+        # Safely upgrade databases created by earlier prototype versions.
         if "tenant_id" not in columns:
             connection.execute("ALTER TABLE security_events ADD COLUMN tenant_id TEXT")
+        if "route_category" not in columns:
+            connection.execute(
+                "ALTER TABLE security_events ADD COLUMN route_category TEXT NOT NULL DEFAULT 'page'"
+            )
+        if "response_status" not in columns:
+            connection.execute(
+                "ALTER TABLE security_events ADD COLUMN response_status INTEGER"
+            )
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_events_tenant_id_id "
             "ON security_events(tenant_id, id DESC)"
         )
 
 
-def save_event(tenant_id: str, method: str, analysis: dict):
+def save_event(
+    tenant_id: str,
+    method: str,
+    analysis: dict,
+    route_category: str = "page",
+    response_status: int | None = None,
+):
     # Store a minimal summary only. Never persist paths, query strings,
     # user-agent values, credentials, or request bodies.
     finding_types = [item["type"] for item in analysis.get("findings", [])]
     with _connect() as connection:
         connection.execute(
             """INSERT INTO security_events
-               (tenant_id, created_at, method, risk_level, suspicious, finding_types)
-               VALUES (?, ?, ?, ?, ?, ?)""",
+               (tenant_id, created_at, method, risk_level, suspicious,
+                finding_types, route_category, response_status)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 tenant_id,
                 datetime.now(timezone.utc).isoformat(),
@@ -59,6 +76,8 @@ def save_event(tenant_id: str, method: str, analysis: dict):
                 analysis.get("risk_level", "low"),
                 int(bool(analysis.get("suspicious"))),
                 json.dumps(finding_types),
+                route_category,
+                response_status,
             ),
         )
 
@@ -67,7 +86,8 @@ def list_events(tenant_id: str, limit: int = 20):
     safe_limit = max(1, min(int(limit), 100))
     with _connect() as connection:
         rows = connection.execute(
-            """SELECT id, created_at, method, risk_level, suspicious, finding_types
+            """SELECT id, created_at, method, risk_level, suspicious,
+                      finding_types, route_category, response_status
                FROM security_events
                WHERE tenant_id = ?
                ORDER BY id DESC LIMIT ?""",
@@ -81,6 +101,8 @@ def list_events(tenant_id: str, limit: int = 20):
             "risk_level": row["risk_level"],
             "suspicious": bool(row["suspicious"]),
             "finding_types": json.loads(row["finding_types"]),
+            "route_category": row["route_category"],
+            "response_status": row["response_status"],
         }
         for row in rows
     ]
