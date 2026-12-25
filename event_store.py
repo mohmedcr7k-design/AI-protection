@@ -4,7 +4,8 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-DB_PATH = Path(os.environ.get("SENTINEL_DB_PATH", str(Path(__file__).parent / "data" / "sentinel.db"))).expanduser()
+DEFAULT_DB_PATH = "/tmp/sentinel.db" if os.environ.get("VERCEL") else str(Path(__file__).parent / "data" / "sentinel.db")
+DB_PATH = Path(os.environ.get("SENTINEL_DB_PATH", DEFAULT_DB_PATH)).expanduser()
 
 
 def _connect():
